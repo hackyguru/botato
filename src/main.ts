@@ -4269,6 +4269,19 @@ function handleBotEvent(event: BotEvent): void {
   if (nearBottom()) scrollToEnd();
 }
 
+/** Why `bot` cannot answer yet. Claude Code is required only for a bot that runs on it. */
+function blockedAnswer(bot: Bot): string {
+  const key = bot.engine ?? DEFAULT_ENGINE;
+  const answering = engineChoices.find((info) => info.key === key);
+  if (answering && !answering.ready.usable) {
+    return `${answering.name} is ${answering.ready.missing ?? "not available"}`;
+  }
+  if (!answering && key === DEFAULT_ENGINE && !claudeReady) {
+    return "Claude Code CLI not found — install it to talk to your bots";
+  }
+  return "";
+}
+
 function send(text: string): void {
   const clean = text.trim();
   if (!clean) return;
@@ -4276,18 +4289,15 @@ function send(text: string): void {
 
   const room = activeChannel();
   if (room) {
-    if (!claudeReady) {
-      toast("Claude Code CLI not found — install it to talk to your bots");
-      return;
-    }
     postToChannel(room, clean);
     return;
   }
 
   const bot = activeBot();
   if (!bot || inflight.has(bot.id)) return;
-  if (!claudeReady) {
-    toast("Claude Code CLI not found — install it to talk to your bots");
+  const why = blockedAnswer(bot);
+  if (why) {
+    toast(why);
     return;
   }
 
@@ -7640,7 +7650,14 @@ function postToChannel(ch: Channel, text: string): void {
   }
   const budget: Budget = { left: HOPS };
   void (async () => {
-    for (const bot of wanted) await channelTurn(ch, bot, budget);
+    for (const bot of wanted) {
+      const why = blockedAnswer(bot);
+      if (why) {
+        toast(why);
+        continue;
+      }
+      await channelTurn(ch, bot, budget);
+    }
   })();
 }
 
@@ -8135,8 +8152,9 @@ async function startGroupCall(room: Channel): Promise<void> {
 }
 
 async function startCall(bot: Bot, room?: Channel): Promise<void> {
-  if (!claudeReady) {
-    toast("Claude Code CLI not found — install it to talk to your bots");
+  const why = blockedAnswer(bot);
+  if (why) {
+    toast(why);
     return;
   }
 
@@ -11693,9 +11711,12 @@ function answerAsk(
   // few seconds ago must not be able to put words in your mouth.
   if (!msg.ask.options.includes(answer)) return;
 
-  if (!claudeReady) {
-    toast("Claude Code CLI not found — install it to talk to your bots");
-    return;
+  if (!room && bot) {
+    const why = blockedAnswer(bot);
+    if (why) {
+      toast(why);
+      return;
+    }
   }
 
   // Marked before sending: the reply that comes back re-renders everything,
